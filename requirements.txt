@@ -8,3 +8,4 @@ seaborn>=0.13
 python-dotenv>=1.0
 langchain>=0.3
 langchain-openai>=0.2
+jinja2>=3.1
