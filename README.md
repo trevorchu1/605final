@@ -25,7 +25,7 @@ answers point to where an airline should invest in service.
 ## Project structure
 
 ```
-data/      # dataset (train.csv, test.csv); see data/README.md
+data/      # dataset (train.csv, test.csv)
 src/       # app.py (Streamlit report), ai_helper.py (LangChain + OpenAI)
 figures/   # generated figures
 logs/      # ai_log.json: AI prompts, responses, and decisions
