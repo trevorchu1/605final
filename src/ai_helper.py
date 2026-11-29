@@ -29,13 +29,14 @@ DECISIONS = ["accepted", "modified", "rejected"]
 def get_llm(temperature: float = 0.2) -> ChatOpenAI:
     if not os.getenv("OPENAI_API_KEY"):
         raise RuntimeError(
-            "OPENAI_API_KEY is not set. Copy .env.example to .env and add your key."
+            "OPENAI_API_KEY is not set."
         )
     model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
     return ChatOpenAI(model=model, temperature=temperature)
 
 
-# log storage and retrieval
+# ---------- log storage ----------
+
 def load_log() -> list[dict]:
     if not LOG_PATH.exists():
         return []
@@ -50,10 +51,8 @@ def _save_log(entries: list[dict]) -> None:
     LOG_PATH.write_text(json.dumps(entries, indent=2), encoding="utf-8")
 
 
+# ---------- main API ----------
 
-# prompt llm, log it, return the log entry
-# section: which part of the analysis this is for
-# context: optional extra info sent with the prompt
 def ask(prompt: str, section: str, context: str | None = None) -> dict:
 
     user_content = prompt if not context else f"{prompt}\n\nContext:\n{context}"
@@ -77,7 +76,6 @@ def ask(prompt: str, section: str, context: str | None = None) -> dict:
     return entry
 
 
-# accept / modify / reject a log entry with justification
 def record_decision(entry_id: str, decision: str, justification: str) -> None:
     if decision not in DECISIONS:
         raise ValueError(f"decision must be one of {DECISIONS}")

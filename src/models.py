@@ -53,6 +53,7 @@ def _metrics(y_true, y_pred, y_proba) -> dict:
         "Accuracy": accuracy_score(y_true, y_pred),
         "Precision": precision_score(y_true, y_pred),
         "Recall": recall_score(y_true, y_pred),
+        "Recall (dissatisfied)": recall_score(y_true, y_pred, pos_label=0),
         "F1": f1_score(y_true, y_pred),
         "ROC-AUC": roc_auc_score(y_true, y_proba),
     }
@@ -112,3 +113,82 @@ def rf_permutation_importance(results: dict, test: pd.DataFrame,
     return (pd.DataFrame({"feature": FEATURES, "importance": r.importances_mean,
                           "std": r.importances_std})
             .sort_values("importance", ascending=False).reset_index(drop=True))
+
+
+# ---------- overfitting check ----------
+
+RF_VARIANTS = {
+    "min_samples_leaf = 2 (chosen)": dict(min_samples_leaf=2),
+    "min_samples_leaf = 10": dict(min_samples_leaf=10),
+    "min_samples_leaf = 25": dict(min_samples_leaf=25),
+    "max_depth = 12": dict(max_depth=12),
+    "max_depth = 8": dict(max_depth=8),
+    "50 trees (instead of 200)": dict(n_estimators=50, min_samples_leaf=2),
+}
+
+
+def rf_regularization_check(train: pd.DataFrame, test: pd.DataFrame) -> pd.DataFrame:
+    """Refit the Random Forest with stronger constraints to test whether the
+    train-test gap is harmful overfitting: if it were, a constrained forest
+    should score HIGHER on the test set."""
+    X_tr, y_tr = train[FEATURES], train[TARGET_BIN]
+    X_te, y_te = test[FEATURES], test[TARGET_BIN]
+    rows = []
+    for name, params in RF_VARIANTS.items():
+        pipe = Pipeline([
+            ("prep", make_preprocessor()),
+            ("model", RandomForestClassifier(**{"n_estimators": 200, **params},
+                                             n_jobs=-1, random_state=RANDOM_STATE)),
+        ]).fit(X_tr, y_tr)
+        acc_tr = accuracy_score(y_tr, pipe.predict(X_tr))
+        proba = pipe.predict_proba(X_te)[:, 1]
+        acc_te = accuracy_score(y_te, (proba >= 0.5).astype(int))
+        rows.append({"setting": name, "train accuracy": acc_tr, "test accuracy": acc_te,
+                     "gap": acc_tr - acc_te, "test ROC-AUC": roc_auc_score(y_te, proba)})
+    return pd.DataFrame(rows).set_index("setting")
+
+
+# ---------- grouped permutation importance ----------
+
+RATING_GROUPS = {
+    "Onboard comfort": ["Seat comfort", "Food and drink", "Inflight entertainment", "Cleanliness"],
+    "Staff service": ["On-board service", "Baggage handling", "Inflight service"],
+    "Digital & booking": ["Inflight wifi service", "Ease of Online booking", "Online boarding"],
+    "Delays": ["Departure Delay in Minutes", "Arrival Delay in Minutes"],
+}
+
+
+def rf_grouped_importance(results: dict, test: pd.DataFrame, groups: dict | None = None,
+                          n_samples: int = 5000, n_repeats: int = 5) -> pd.DataFrame:
+    """Permutation importance for GROUPS of correlated columns.
+
+    All columns in a group are shuffled together (same random row order), so the
+    model can't fall back on a correlated partner. Comparing the group's drop in
+    ROC-AUC with the sum of its members' individual drops shows how much signal
+    the members share.
+    """
+    groups = groups or RATING_GROUPS
+    pipe = results["Random Forest"]["pipeline"]
+    sample = test.sample(n=min(n_samples, len(test)), random_state=RANDOM_STATE)
+    X, y = sample[FEATURES].reset_index(drop=True), sample[TARGET_BIN].to_numpy()
+    base = roc_auc_score(y, pipe.predict_proba(X)[:, 1])
+    rng = np.random.default_rng(RANDOM_STATE)
+
+    def drop_when_shuffled(cols):
+        drops = []
+        for _ in range(n_repeats):
+            Xp = X.copy()
+            order = rng.permutation(len(Xp))
+            Xp[cols] = X[cols].to_numpy()[order]
+            drops.append(base - roc_auc_score(y, pipe.predict_proba(Xp)[:, 1]))
+        return float(np.mean(drops))
+
+    rows = []
+    for name, cols in groups.items():
+        rows.append({
+            "group": name,
+            "columns": ", ".join(cols),
+            "group importance": drop_when_shuffled(cols),
+            "sum of individual importances": sum(drop_when_shuffled([c]) for c in cols),
+        })
+    return pd.DataFrame(rows).sort_values("group importance", ascending=False).reset_index(drop=True)

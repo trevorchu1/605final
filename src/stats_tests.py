@@ -26,6 +26,24 @@ def chi_square_class(df: pd.DataFrame) -> dict:
         "n": int(n),
     }
 
+def chi_square_posthoc(df: pd.DataFrame) -> pd.DataFrame:
+    classes = list(df["Class"].cat.categories)
+    pairs = [(a, b) for i, a in enumerate(classes) for b in classes[i + 1:]]
+    rows = []
+    for a, b in pairs:
+        sub = df[df["Class"].isin([a, b])]
+        table = pd.crosstab(sub["Class"].astype(str), sub[TARGET_BIN])
+        chi2, p, _, _ = stats.chi2_contingency(table, correction=False)
+        rates = sub.groupby(sub["Class"].astype(str))[TARGET_BIN].mean()
+        rows.append({
+            "comparison": f"{a} vs {b}",
+            "rate 1": rates[a],
+            "rate 2": rates[b],
+            "chi2": chi2,
+            "p (Bonferroni)": min(1.0, p * len(pairs)),
+            "phi": float(np.sqrt(chi2 / table.to_numpy().sum())),
+        })
+    return pd.DataFrame(rows)
 
 def delay_by_satisfaction(df: pd.DataFrame, col: str = "Departure Delay in Minutes") -> dict:
     # H0: mean delay is the same for satisfied vs. neutral/dissatisfied passengers
@@ -78,6 +96,24 @@ def top_pairs(rho: pd.DataFrame, pval: pd.DataFrame, n: int = 8) -> pd.DataFrame
     out = pd.DataFrame(rows)
     return out.reindex(out["Spearman rho"].abs().sort_values(ascending=False).index).head(n)
 
+def bonferroni_summary(rho: pd.DataFrame, pval: pd.DataFrame,
+                       alpha: float = 0.05, small: float = 0.1) -> dict:
+
+    iu = np.triu_indices(len(rho), k=1)          
+    r = rho.to_numpy()[iu]
+    p = pval.to_numpy()[iu]
+    m = len(p)
+    alpha_bonf = alpha / m
+    sig_raw = p < alpha
+    sig_bonf = p < alpha_bonf
+    return {
+        "m": m,
+        "alpha_bonf": alpha_bonf,
+        "sig_raw": int(sig_raw.sum()),
+        "sig_bonf": int(sig_bonf.sum()),
+        "tiny": int((sig_bonf & (np.abs(r) < small)).sum()),
+        "small": small,
+    }
 
 def ratings_vs_target(df: pd.DataFrame) -> pd.DataFrame:
     # spearman correlation of each rating column with the binary target variable

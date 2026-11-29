@@ -289,3 +289,19 @@ def lr_coefficient_chart(coefs: pd.DataFrame, top: int = 15):
     ax.set_title(f"Logistic Regression: largest coefficients (top {top})")
     ax.grid(axis="y", visible=False)
     return _save(fig, "13_lr_coefficients")
+
+def grouped_importance_chart(grouped: pd.DataFrame):
+    d = grouped.iloc[::-1]
+    y = np.arange(len(d))
+    h = 0.38
+    fig, ax = plt.subplots(figsize=(7, 3.6))
+    ax.barh(y + h / 2, d["group importance"], height=h, color=SAT,
+            label="shuffled together (group)")
+    ax.barh(y - h / 2, d["sum of individual importances"], height=h, color=GRAY,
+            label="sum of shuffling each alone")
+    ax.set_yticks(y, d["group"])
+    ax.set_xlabel("Drop in ROC-AUC when shuffled")
+    ax.set_title("Random Forest grouped permutation importance")
+    ax.legend(loc="lower right")
+    ax.grid(axis="y", visible=False)
+    return _save(fig, "14_grouped_importance")
